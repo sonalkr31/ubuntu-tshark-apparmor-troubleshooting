@@ -1,1 +1,153 @@
+PROJECT: TShark and AppArmor Security Investigation
+AUTHOR: Kumar Sonal
+ENVIRONMENT: Ubuntu ARM64 / UTM / macOS
+PURPOSE: Investigate Linux filesystem permissions and user access
 
+==================================================
+1. INITIAL APPLICATION ERROR
+==================================================
+
+Command:
+
+tshark -r logs/day01-dns-capture.pcap
+
+Observed output:
+
+tshark: You don't have permission to read the file "logs/day01-dns-capture.pcap".
+
+==================================================
+2. VERIFY WORKING DIRECTORY
+==================================================
+
+Command:
+
+pwd
+
+Observed output:
+
+/home/kumar/Cybersecurity-Lab/01-Home-Lab
+
+==================================================
+3. VERIFY FILE EXISTENCE
+==================================================
+
+Command:
+
+find . -type f -name "*.pcap"
+
+Observed output:
+
+./logs/day01-dns-capture.pcap
+
+Interpretation:
+
+The packet capture exists inside the project logs directory.
+
+==================================================
+4. CHECK FILE OWNERSHIP AND PERMISSIONS
+==================================================
+
+Command:
+
+ls -lh logs/
+
+Relevant observed output:
+
+-rw-r--r-- 1 kumar kumar 695 Dec 9 04:10 day01-dns-capture.pcap
+
+Interpretation:
+
+File type: Regular file
+Owner: kumar
+Group: kumar
+Permission mode: 644
+File size: 695 bytes
+
+Owner permissions: Read and write
+Group permissions: Read
+Other permissions: Read
+
+The file owner has sufficient permission to read the capture.
+
+==================================================
+5. VERIFY USER IDENTITY
+==================================================
+
+Command:
+
+whoami
+
+Observed output:
+
+kumar
+
+Command:
+
+id
+
+Relevant observed output:
+
+uid=1000(kumar) gid=1000(kumar)
+
+Interpretation:
+
+The current user is also the owner of the PCAP file.
+
+Supplementary group memberships have been omitted from this public diagnostic record.
+
+==================================================
+6. CHECK PARENT DIRECTORY PERMISSIONS
+==================================================
+
+Command:
+
+namei -l "$HOME/Cybersecurity-Lab/01-Home-Lab/logs/day01-dns-capture.pcap"
+
+Observed output:
+
+drwxr-xr-x root  root  /
+drwxr-xr-x root  root  home
+drwxr-x--- kumar kumar kumar
+drwxrwxr-x kumar kumar Cybersecurity-Lab
+drwxrwxr-x kumar kumar 01-Home-Lab
+drwxrwxr-x kumar kumar logs
+-rw-r--r-- kumar kumar day01-dns-capture.pcap
+
+Interpretation:
+
+The current user has sufficient directory traversal permissions.
+
+==================================================
+7. VERIFY PCAP FILE FORMAT
+==================================================
+
+Command:
+
+file logs/day01-dns-capture.pcap
+
+Observed output:
+
+logs/day01-dns-capture.pcap: pcap capture file, microsecond ts (little-endian) - version 2.4 (Ethernet, capture length 262144)
+
+Interpretation:
+
+The file is recognized as a PCAP packet capture containing Ethernet frames.
+
+==================================================
+8. CONCLUSION
+==================================================
+
+The investigation confirmed:
+
+- The packet capture exists.
+- The current user owns the file.
+- The file permissions allow reading.
+- Parent directory permissions permit traversal.
+- The file is recognized as a PCAP capture.
+- tcpdump successfully decoded the same capture.
+
+Traditional Linux filesystem permissions were not responsible for the observed TShark access denial.
+
+Further investigation identified AppArmor Mandatory Access Control as the root cause.
+
+STATUS: Filesystem permission investigation completed.

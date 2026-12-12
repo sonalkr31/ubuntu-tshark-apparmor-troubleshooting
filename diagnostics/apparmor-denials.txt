@@ -1,0 +1,158 @@
+PROJECT: TShark and AppArmor Security Investigation
+AUTHOR: Kumar Sonal
+PURPOSE: Identify application confinement restrictions through kernel audit logs
+
+==================================================
+1. VERIFY APPARMOR STATUS
+==================================================
+
+Command:
+
+sudo aa-status
+
+Relevant observed output:
+
+apparmor module is loaded.
+229 profiles are loaded.
+151 profiles are in enforce mode.
+3 profiles are in complain mode.
+75 profiles are in unconfined mode.
+
+Relevant enforced profiles:
+
+tshark
+tshark//dumpcap
+
+Interpretation:
+
+AppArmor is active, and TShark is subject to an enforced security profile.
+
+==================================================
+2. INVESTIGATE KERNEL AUDIT LOGS
+==================================================
+
+Command:
+
+sudo journalctl -k --since "15 minutes ago" | grep -Ei 'apparmor|denied|tshark'
+
+==================================================
+3. DENIAL DURING ROOT EXECUTION
+==================================================
+
+Observed audit event:
+
+Dec 09 20:23:00 kumar kernel: audit: type=1400 audit(1796836980.503:259): apparmor="DENIED" operation="open" class="file" profile="tshark" name="/home/kumar/Cybersecurity-Lab/01-Home-Lab/logs/day01-dns-capture.pcap" pid=4323 comm="tshark" requested_mask="r" denied_mask="r" fsuid=0 ouid=1000
+
+Interpretation:
+
+The TShark process was running with filesystem UID 0 (root), but AppArmor denied read access to the PCAP file.
+
+This demonstrates that root privileges do not automatically bypass Mandatory Access Control.
+
+==================================================
+4. DENIAL DURING NORMAL USER EXECUTION
+==================================================
+
+Observed audit event:
+
+Dec 09 20:26:57 kumar kernel: audit: type=1400 audit(1796837217.719:263): apparmor="DENIED" operation="open" class="file" profile="tshark" name="/home/kumar/Cybersecurity-Lab/01-Home-Lab/logs/day01-dns-capture.pcap" pid=4413 comm="tshark" requested_mask="r" denied_mask="r" fsuid=1000 ouid=1000
+
+Interpretation:
+
+The process and file owner both had UID 1000.
+
+Despite matching ownership and valid filesystem permissions, AppArmor denied the requested operation.
+
+==================================================
+5. AUDIT FIELD INTERPRETATION
+==================================================
+
+apparmor="DENIED"
+Meaning: AppArmor rejected the requested operation.
+
+operation="open"
+Meaning: The application attempted to open a file.
+
+class="file"
+Meaning: The event concerns filesystem access.
+
+profile="tshark"
+Meaning: The responsible AppArmor security profile.
+
+name
+Meaning: Path of the restricted file.
+
+pid
+Meaning: Process identifier.
+
+comm="tshark"
+Meaning: Process command name.
+
+requested_mask="r"
+Meaning: Read access was requested.
+
+denied_mask="r"
+Meaning: Read access was denied.
+
+fsuid
+Meaning: Filesystem user identity of the requesting process.
+
+ouid
+Meaning: User ID of the file owner.
+
+==================================================
+6. APPARMOR PROFILE DISCOVERY
+==================================================
+
+Command:
+
+sudo find /etc/apparmor.d -iname '*tshark*'
+
+Observed output:
+
+/etc/apparmor.d/tshark
+
+Command:
+
+sudo grep -nE 'local/|pcap|HOME|include' /etc/apparmor.d/tshark
+
+Relevant observed output:
+
+38:  # Site-specific additions and overrides. See local/README for details.
+39:  include if exists <local/tshark>
+41:  profile dumpcap {
+64:    file r /**.pcap{,ng}{,.gz},
+65:    owner rw /**.pcap{,ng}{,.gz},
+
+Interpretation:
+
+The main TShark profile supports a site-specific local policy include.
+
+The displayed PCAP access rules belong to the dumpcap child profile and do not automatically grant the same permissions to the parent TShark profile.
+
+==================================================
+7. CONFIRMED ROOT CAUSE
+==================================================
+
+AppArmor denied TShark permission to open the laboratory PCAP file.
+
+The denial affected both normal-user and root execution.
+
+The issue was not caused by:
+
+- Missing packet capture.
+- Incorrect file ownership.
+- Insufficient ordinary Linux file permissions.
+- Incorrect parent directory permissions.
+
+==================================================
+8. REMEDIATION STRATEGY
+==================================================
+
+Introduce a narrowly scoped, owner-restricted, read-only permission using the supported local AppArmor configuration.
+
+Do not disable AppArmor or grant unrestricted filesystem access.
+
+Other unrelated audit denials were excluded from this public diagnostic extract.
+
+STATUS: Root cause confirmed through kernel audit evidence.

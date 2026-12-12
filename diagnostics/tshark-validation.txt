@@ -1,0 +1,201 @@
+PROJECT: TShark and AppArmor Security Investigation
+AUTHOR: Kumar Sonal
+PURPOSE: Validate least-privilege security remediation
+
+==================================================
+1. LOCAL APPARMOR CONFIGURATION
+==================================================
+
+Configuration file:
+
+/etc/apparmor.d/local/tshark
+
+Command:
+
+sudo cat /etc/apparmor.d/local/tshark
+
+Observed configuration:
+
+# Allow TShark to read laboratory PCAP files
+owner /home/kumar/Cybersecurity-Lab/01-Home-Lab/logs/*.pcap r,
+
+Interpretation:
+
+owner:
+Restricts the additional permission to files owned by the requesting filesystem user.
+
+Directory path:
+Limits the rule to the laboratory logs directory.
+
+*.pcap:
+Matches packet capture files with the specified extension.
+
+r:
+Grants read-only access.
+
+The rule does not grant additional write permissions or unrestricted filesystem access.
+
+==================================================
+2. POLICY VALIDATION
+==================================================
+
+Command:
+
+sudo apparmor_parser -Q -T /etc/apparmor.d/tshark
+
+Observed result:
+
+No visible error.
+
+Interpretation:
+
+The modified policy was checked without loading it into the kernel.
+
+==================================================
+3. PROFILE RELOAD
+==================================================
+
+Command:
+
+sudo apparmor_parser -r -T /etc/apparmor.d/tshark
+
+Observed result:
+
+No visible error.
+
+Interpretation:
+
+The affected AppArmor profile was reloaded.
+
+A system reboot or global AppArmor shutdown was not required.
+
+==================================================
+4. TSHARK FUNCTIONALITY TEST
+==================================================
+
+Command:
+
+tshark -r logs/day01-dns-capture.pcap
+
+Execution privileges:
+
+Normal user (without sudo).
+
+Observed result:
+
+Six DNS packets successfully decoded.
+
+The following is a readable summary reconstructed from the observed packet data, rather than a byte-for-byte terminal transcript.
+
+Frame 1:
+Time: 0.000000
+Source: 10.0.2.15
+Destination: 10.0.2.3
+DNS A query for example.com
+Transaction ID: 0xcf51
+
+Frame 2:
+Time: 0.049725
+Source: 10.0.2.3
+Destination: 10.0.2.15
+DNS A response
+Transaction ID: 0xcf51
+Answers: 172.66.147.243, 104.20.23.154
+
+Frame 3:
+Time: 0.056386
+Source: 10.0.2.15
+Destination: 10.0.2.3
+DNS AAAA query for example.com
+Transaction ID: 0x0c56
+
+Frame 4:
+Time: 0.106686
+Source: 10.0.2.3
+Destination: 10.0.2.15
+DNS AAAA response
+Transaction ID: 0x0c56
+Answer count: 0
+
+Frame 5:
+Time: 0.119216
+Source: 10.0.2.15
+Destination: 10.0.2.3
+DNS MX query for example.com
+Transaction ID: 0xe933
+
+Frame 6:
+Time: 0.168628
+Source: 10.0.2.3
+Destination: 10.0.2.15
+DNS MX response
+Transaction ID: 0xe933
+Answer: Null MX record, preference 0, exchange .
+
+==================================================
+5. VERIFY APPARMOR REMAINS ACTIVE
+==================================================
+
+Command:
+
+sudo aa-status
+
+Relevant observed results:
+
+151 profiles are in enforce mode.
+
+Relevant enforced profiles:
+
+tshark
+tshark//dumpcap
+
+Interpretation:
+
+Application functionality was restored without disabling AppArmor or moving TShark out of enforce mode.
+
+==================================================
+6. EVIDENCE INTEGRITY
+==================================================
+
+Command:
+
+cd ~/Cybersecurity-Lab/01-Home-Lab/logs
+sha256sum -c day01-dns-capture.sha256
+
+Previously observed result:
+
+day01-dns-capture.pcap: OK
+
+Original recorded SHA-256:
+
+bc6e2f53bcf27c079321ee611152a7b4a429b21458cd765786a7618a1be3338c
+
+The original capture passed integrity verification before remediation.
+
+A fresh post-remediation checksum comparison is recommended and should be recorded when verified.
+
+==================================================
+7. VALIDATION SUMMARY
+==================================================
+
+Root cause identified: PASS
+Local policy implemented: PASS
+Policy validation: PASS
+Profile reload: PASS
+TShark offline analysis without sudo: PASS
+Six DNS packets decoded: PASS
+AppArmor enforce mode preserved: PASS
+Initial evidence integrity verification: PASS
+
+Post-remediation integrity recheck: Not independently confirmed
+Persistence after reboot: Not independently confirmed
+
+==================================================
+8. SECURITY CONCLUSION
+==================================================
+
+The TShark permission-denied problem was successfully resolved through a narrowly scoped local AppArmor rule.
+
+The implemented solution followed the principle of least privilege while preserving the operating system's application confinement mechanism.
+
+STATUS: Functional remediation verified.
