@@ -1,0 +1,6 @@
+1	10.0.2.15	10.0.2.3	example.com	False
+2	10.0.2.3	10.0.2.15	example.com	True
+3	10.0.2.15	10.0.2.3	example.com	False
+4	10.0.2.3	10.0.2.15	example.com	True
+5	10.0.2.15	10.0.2.3	example.com	False
+6	10.0.2.3	10.0.2.15	example.com	True
