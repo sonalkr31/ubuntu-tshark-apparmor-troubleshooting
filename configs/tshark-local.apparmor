@@ -1,0 +1,2 @@
+# Allow TShark to read laboratory PCAP files
+owner /home/kumar/Cybersecurity-Lab/01-Home-Lab/logs/*.pcap r,
