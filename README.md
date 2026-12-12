@@ -1206,6 +1206,20 @@ I would verify the error, inspect identity and filesystem permissions, compare a
 
 The original problem was successfully resolved using a narrowly scoped AppArmor permission.
 
+
+              ## Validation and Testing
+
+A formal security validation report was prepared to assess the effectiveness of the AppArmor remediation.
+
+The validation includes application functionality, file ownership, kernel audit evidence, policy validation, least-privilege configuration, AppArmor enforcement and digital evidence integrity.
+
+- [Remediation Validation Report](tests/remediation-validation.txt)
+- [PCAP Integrity Verification](tests/pcap-integrity.txt)
+
+**Functional remediation:** Verified.
+
+**Full security regression validation:** Partially complete. Remaining tests include negative access testing, fresh post-remediation integrity verification, reboot persistence and rollback execution.
+
 Additional recommended validation includes repeating the checksum comparison after remediation and checking policy persistence after a reboot. These additional results should be documented separately when verified.
 
 ## 39. Lessons Learned
