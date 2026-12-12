@@ -1,1 +1,541 @@
+PROJECT: TShark and AppArmor Security Investigation
+AUTHOR: Kumar Sonal
+DOCUMENT: Security Remediation Validation Report
+TEST SUITE: LAB-SEC-001
+ENVIRONMENT: Ubuntu ARM64 / UTM / macOS
+REMEDIATION TYPE: Least-Privilege AppArmor Policy Modification
 
+============================================================
+1. VALIDATION OBJECTIVE
+============================================================
+
+Verify that TShark can successfully read authorized laboratory
+PCAP files without elevated privileges while preserving
+AppArmor application confinement.
+
+The remediation must restore application functionality without
+introducing unnecessary permissions or disabling security controls.
+
+============================================================
+2. TEST ENVIRONMENT
+============================================================
+
+Operating system: Ubuntu 26.04.1 LTS
+Architecture: aarch64
+Virtualization: UTM / QEMU
+Host platform: Apple Silicon macOS
+TShark package version: 4.6.4-1
+Security framework: AppArmor
+Network interface: enp0s1
+Test file: logs/day01-dns-capture.pcap
+File size: 695 bytes
+File owner: kumar
+File permission mode: 644
+Expected packet count: 6
+
+============================================================
+3. ACCEPTANCE CRITERIA
+============================================================
+
+AC-01: TShark must successfully read the authorized PCAP file.
+AC-02: Offline packet analysis must work without sudo.
+AC-03: All six original DNS packets must be decoded.
+AC-04: AppArmor must remain enabled.
+AC-05: The TShark profile must remain in enforce mode.
+AC-06: The additional policy must grant read-only access.
+AC-07: The additional policy must be restricted by path and ownership.
+AC-08: Original packet capture integrity must be preserved.
+AC-09: The modified profile must load without errors.
+AC-10: The remediation should persist after a system reboot.
+
+============================================================
+4. TEST CASE TC-001: ORIGINAL FAILURE CONFIRMATION
+============================================================
+
+Objective:
+Establish the original application access failure.
+
+Command:
+
+tshark -r logs/day01-dns-capture.pcap
+
+Expected pre-remediation result:
+
+Permission denied.
+
+Actual observed result:
+
+tshark: You don't have permission to read the file "logs/day01-dns-capture.pcap".
+
+Interpretation:
+
+The original failure was successfully established.
+
+Test result: PASS
+
+============================================================
+5. TEST CASE TC-002: FILE OWNERSHIP AND PERMISSIONS
+============================================================
+
+Objective:
+Verify that traditional Linux filesystem permissions are
+sufficient for the legitimate file access operation.
+
+Commands:
+
+whoami
+id
+ls -lh logs/day01-dns-capture.pcap
+
+Observed results:
+
+Current user: kumar
+User ID: 1000
+File owner: kumar
+Permission mode: 644
+
+Expected result:
+
+The current user owns the file and has read permission.
+
+Actual result:
+
+File ownership and ordinary read permissions were correct.
+
+Test result: PASS
+
+============================================================
+6. TEST CASE TC-003: ROOT CAUSE VERIFICATION
+============================================================
+
+Objective:
+Confirm that AppArmor is responsible for the original denial.
+
+Command:
+
+sudo journalctl -k --since "15 minutes ago" | grep -Ei 'apparmor|denied|tshark'
+
+Relevant observed audit fields:
+
+apparmor="DENIED"
+operation="open"
+class="file"
+profile="tshark"
+requested_mask="r"
+denied_mask="r"
+fsuid=1000
+ouid=1000
+
+Expected result:
+
+Kernel audit evidence identifies the TShark AppArmor profile
+as responsible for denying read access.
+
+Actual result:
+
+AppArmor denied access to the authorized laboratory PCAP file.
+
+Additional audit evidence confirmed that execution with sudo
+did not bypass the restriction.
+
+Test result: PASS
+
+============================================================
+7. TEST CASE TC-004: LOCAL SECURITY POLICY VERIFICATION
+============================================================
+
+Objective:
+Verify that the implemented remediation follows the principle
+of least privilege.
+
+Command:
+
+sudo cat /etc/apparmor.d/local/tshark
+
+Observed configuration:
+
+# Allow TShark to read laboratory PCAP files
+owner /home/kumar/Cybersecurity-Lab/01-Home-Lab/logs/*.pcap r,
+
+Expected result:
+
+The additional rule must be limited to:
+
+- Owner-matched files.
+- The designated laboratory directory.
+- Files matching the .pcap extension.
+- Read-only permission.
+
+Actual result:
+
+The implemented rule satisfies the defined configuration
+requirements.
+
+Note:
+
+This validates the scope of the added policy rule.
+It does not constitute a complete audit of every permission
+in the existing TShark profile.
+
+Test result: PASS
+
+============================================================
+8. TEST CASE TC-005: POLICY VALIDATION
+============================================================
+
+Objective:
+Verify that the modified AppArmor policy can be parsed before
+loading it into the kernel.
+
+Command:
+
+sudo apparmor_parser -Q -T /etc/apparmor.d/tshark
+
+Expected result:
+
+No policy syntax or compilation errors.
+
+Actual observed result:
+
+The command completed without a visible error.
+
+Interpretation:
+
+No policy validation failure was observed.
+
+Test result: PASS
+
+============================================================
+9. TEST CASE TC-006: PROFILE RELOAD
+============================================================
+
+Objective:
+Apply the updated application security policy.
+
+Command:
+
+sudo apparmor_parser -r -T /etc/apparmor.d/tshark
+
+Expected result:
+
+The existing TShark AppArmor profile is replaced successfully.
+
+Actual observed result:
+
+No visible reload error.
+
+Subsequent successful TShark execution demonstrated that the
+required access was available after the policy change.
+
+Test result: PASS
+
+============================================================
+10. TEST CASE TC-007: NON-ROOT FUNCTIONALITY
+============================================================
+
+Objective:
+Verify that offline packet analysis works without unnecessary
+administrative privileges.
+
+Command:
+
+tshark -r logs/day01-dns-capture.pcap
+
+Execution context:
+
+Normal user: kumar
+sudo: Not used
+
+Expected result:
+
+TShark successfully opens and decodes the packet capture.
+
+Actual observed result:
+
+All six DNS packets were successfully decoded.
+
+Permission-denied error: No longer observed.
+
+Test result: PASS
+
+============================================================
+11. TEST CASE TC-008: PACKET COUNT VALIDATION
+============================================================
+
+Objective:
+Verify that TShark can decode the complete original capture.
+
+Observed packet summary:
+
+Frame 1: DNS A request
+Frame 2: DNS A response
+Frame 3: DNS AAAA request
+Frame 4: DNS AAAA response
+Frame 5: DNS MX request
+Frame 6: DNS MX response
+
+Expected packet count: 6
+Observed packet count: 6
+
+Expected DNS requests: 3
+Observed DNS requests: 3
+
+Expected DNS responses: 3
+Observed DNS responses: 3
+
+Test result: PASS
+
+============================================================
+12. TEST CASE TC-009: APPARMOR ENFORCE MODE
+============================================================
+
+Objective:
+Confirm that the remediation did not disable AppArmor or
+remove the TShark application from enforce mode.
+
+Command:
+
+sudo aa-status
+
+Relevant observed results:
+
+AppArmor module: Loaded
+Profiles in enforce mode: 151
+
+Relevant enforced profiles:
+
+tshark
+tshark//dumpcap
+
+Expected result:
+
+AppArmor remains enabled and both relevant profiles remain
+in enforce mode.
+
+Actual result:
+
+The required application confinement remained active.
+
+Test result: PASS
+
+============================================================
+13. TEST CASE TC-010: ORIGINAL EVIDENCE INTEGRITY
+============================================================
+
+Objective:
+Verify the packet capture against its originally recorded
+SHA-256 checksum.
+
+Original recorded SHA-256:
+
+bc6e2f53bcf27c079321ee611152a7b4a429b21458cd765786a7618a1be3338c
+
+Commands:
+
+cd ~/Cybersecurity-Lab/01-Home-Lab/logs
+sha256sum -c day01-dns-capture.sha256
+
+Previously observed output:
+
+day01-dns-capture.pcap: OK
+
+Interpretation:
+
+The original capture matched its recorded checksum during
+the initial integrity verification.
+
+Initial integrity test result: PASS
+
+Fresh post-remediation integrity verification: PENDING
+
+============================================================
+14. TEST CASE TC-011: SECURITY BOUNDARY VALIDATION
+============================================================
+
+Objective:
+Verify that the added AppArmor rule does not unintentionally
+grant access outside its intended scope.
+
+Required negative tests:
+
+- Attempt to read an owner-controlled test PCAP outside the
+  authorized laboratory directory.
+- Attempt to read a non-owner-controlled test PCAP inside
+  the authorized directory.
+- Compare the results with the existing packaged policy.
+
+Only harmless laboratory test files should be used.
+
+Expected result:
+
+The additional local rule must not grant access beyond its
+defined path, ownership and read-only conditions.
+
+Actual result:
+
+The rule scope has been reviewed. Independent negative
+access tests have not yet been documented.
+
+Test result: PENDING
+
+============================================================
+15. TEST CASE TC-012: REBOOT PERSISTENCE
+============================================================
+
+Objective:
+Verify that the local AppArmor configuration remains effective
+after restarting the operating system.
+
+Required commands after reboot:
+
+cd ~/Cybersecurity-Lab/01-Home-Lab
+
+sudo aa-status
+sudo cat /etc/apparmor.d/local/tshark
+tshark -r logs/day01-dns-capture.pcap
+
+Expected result:
+
+- AppArmor remains active.
+- TShark remains in enforce mode.
+- The local rule remains present.
+- TShark successfully decodes all six packets without sudo.
+
+Actual result:
+
+Post-reboot validation has not yet been independently confirmed.
+
+Test result: PENDING
+
+============================================================
+16. TEST CASE TC-013: ROLLBACK VALIDATION
+============================================================
+
+Objective:
+Establish a documented procedure for reverting the custom
+security policy if necessary.
+
+Rollback procedure:
+
+1. Open /etc/apparmor.d/local/tshark.
+2. Remove only the laboratory-specific rule.
+3. Preserve unrelated existing local configuration.
+4. Validate the modified profile.
+5. Reload the affected AppArmor profile.
+
+Commands:
+
+sudo nano /etc/apparmor.d/local/tshark
+
+sudo apparmor_parser -Q -T /etc/apparmor.d/tshark
+
+sudo apparmor_parser -r -T /etc/apparmor.d/tshark
+
+Expected result:
+
+The laboratory-specific permission is removed without
+disabling AppArmor globally.
+
+Actual result:
+
+Rollback procedure documented.
+Rollback execution has not been performed as part of the
+recorded validation.
+
+Test result: NOT EXECUTED
+
+============================================================
+17. TEST EXECUTION SUMMARY
+============================================================
+
+TC-001  Original failure confirmation       PASS
+TC-002  File ownership and permissions      PASS
+TC-003  Root cause verification             PASS
+TC-004  Local security policy verification  PASS
+TC-005  Policy validation                   PASS
+TC-006  Profile reload                      PASS
+TC-007  Non-root functionality              PASS
+TC-008  Packet count validation             PASS
+TC-009  AppArmor enforce mode               PASS
+TC-010  Initial evidence integrity          PASS
+TC-011  Security boundary validation        PENDING
+TC-012  Reboot persistence                  PENDING
+TC-013  Rollback execution                  NOT EXECUTED
+
+Total defined test cases: 13
+Passed: 10
+Failed: 0
+Pending: 2
+Not executed: 1
+
+Additional verification outstanding:
+
+Fresh post-remediation SHA-256 comparison.
+
+============================================================
+18. SECURITY IMPACT ASSESSMENT
+============================================================
+
+AppArmor globally disabled: No
+TShark moved to complain mode: No
+Unrestricted filesystem access added: No
+Excessive file permissions introduced: No
+chmod 777 used as remediation: No
+Root privileges required for offline analysis: No
+
+Additional permission introduced:
+
+Owner-restricted read access to matching PCAP files inside
+the designated laboratory logs directory.
+
+The remediation introduces a limited additional permission
+while preserving existing application confinement.
+
+============================================================
+19. SUPPORTING EVIDENCE
+============================================================
+
+diagnostics/file-permissions.txt
+diagnostics/apparmor-denials.txt
+diagnostics/tshark-validation.txt
+diagnostics/dns-analysis.csv
+configs/tshark-local.apparmor
+tests/pcap-integrity.txt
+
+Original packet captures and unsanitized diagnostic logs are
+retained privately within the laboratory environment.
+
+============================================================
+20. FINAL VALIDATION CONCLUSION
+============================================================
+
+The original TShark permission-denied issue was successfully
+resolved through a narrowly scoped local AppArmor policy.
+
+The root cause was confirmed using Linux kernel audit logs.
+
+TShark successfully decoded all six DNS packets without
+sudo, and the relevant AppArmor profiles remained in
+enforce mode.
+
+The remediation demonstrates practical application of:
+
+- Linux application security.
+- Mandatory Access Control.
+- Discretionary Access Control.
+- Least privilege.
+- Defense in depth.
+- Evidence-based troubleshooting.
+- Network forensic analysis.
+- Security configuration validation.
+
+FUNCTIONAL REMEDIATION STATUS: VERIFIED
+
+FULL SECURITY REGRESSION VALIDATION: PARTIALLY COMPLETE
+
+Outstanding tests must be completed before claiming full
+security boundary, integrity and persistence validation.
+
+============================================================
+END OF VALIDATION REPORT
+============================================================
